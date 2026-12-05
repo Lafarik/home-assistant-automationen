@@ -1,0 +1,3 @@
+# Rollläden
+
+Die Rollladen-Automationen aus meinem Haus: Hitzeschutz und Fernsehmodus in einem gemeinsamen Koordinator, Öffnen am Morgen nach Jahreszeit und bei der ersten Bewegung, Schließen nach Sonnenuntergang, die Gute-Nacht-Regel mit Präsenzmelder und die Türgriff-Regel an der Küchentür. Die Rollläden heißen hier `cover.kueche_rollladen_tuer`, `cover.kueche_rollladen_fenster`, `cover.schlafzimmer_rollladen` und `cover.wohnzimmer_rollladen_1` bis `_4` (`_3` ist die Terrassentür). Diese Namen, die Sensoren und die Uhrzeiten stellst du auf dein Haus um; was genau, steht oben in jeder Datei. Welche Aktoren ich verbaut habe und warum, steht im Artikel [Rollladen smart steuern: Fibaro Z-Wave oder Shelly 2PM?](https://schaltzuhause.de/rollladen-smart-steuern).

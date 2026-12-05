@@ -1,0 +1,3 @@
+# Raumklima: Hitzeschutz und Lüften
+
+Zwei Automationen, die Temperatur und Feuchte je Etage auswerten. Der Lüftungsstopp meldet an Hitzetagen, welche Fenster zu sollen, sobald es draußen wärmer ist als drinnen. Die Abend-Lüftung gibt das Fenster erst frei, wenn es draußen kühler und die Luft draußen nicht feuchter ist, gerechnet über die absolute Feuchte. Anpassen musst du die Temperatur-, Feuchte- und Fensterkontakte je Etage. Im Erdgeschoss liefert bei mir ein Shelly Wall Display die Werte, beschrieben im Artikel [Shelly Wall Display: zwei Jahre an der Wand](https://schaltzuhause.de/shelly-wall-display-erfahrung).

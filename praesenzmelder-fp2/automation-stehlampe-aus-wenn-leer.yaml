@@ -1,0 +1,84 @@
+# Stehlampe und Lichterkette abends aus, wenn das Wohnzimmer leer ist
+# Artikel: https://schaltzuhause.de/aqara-fp2-praesenzmelder-home-assistant
+#
+# Ab 21 Uhr gehen Stehlampe und Lichterkette aus, wenn der Präsenzmelder im Wohnzimmer
+# seit 5 Minuten niemanden sieht, der Bewegungsmelder im Esszimmer seit 30 Minuten
+# ruhig ist und der Fernseher aus ist. Der Präsenzmelder ist hier Sperre, nicht Auslöser
+# fürs Licht. Zwei Zusatz-Auslöser fangen Lampen ab, die in einem schon leeren Raum
+# angingen (Fernseher seit 10 Minuten aus, Lampe seit 35 Minuten an).
+#
+# Anpassen:
+#   - binary_sensor.wohnzimmer_praesenz: Präsenzmelder (bei mir Aqara FP2 über HomeKit).
+#   - binary_sensor.esszimmer_bewegung: zweiter Melder im offenen Nachbarraum. Die 30 Minuten
+#     sind so lang, weil ein PIR-Melder beim ruhigen Sitzen am Tisch Lücken bis rund
+#     20 Minuten hat. Ohne Nachbarraum: Auslöser und Bedingung löschen.
+#   - light.wohnzimmer_stehlampe, light.wohnzimmer_lichterkette: bei mir zwei Zwischenstecker.
+#     Wer sie als switch.* eingebunden hat, nimmt switch.turn_off und switch-Entitäten.
+#   - remote.wohnzimmer_tv: Fernseher (aus = off).
+#   - Fällt der Präsenzmelder aus (unavailable), bleibt das Licht an. Bewusst so:
+#     Licht an ist harmloser als Licht aus zur Unzeit.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat (optional).
+
+- id: wohnzimmer_licht_aus_wenn_leer
+  alias: "Stehlampe und Lichterkette aus, wenn niemand mehr da ist"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.wohnzimmer_praesenz
+      to: "off"
+      for:
+        minutes: 5
+    - trigger: state
+      entity_id: binary_sensor.esszimmer_bewegung
+      to: "off"
+      for:
+        minutes: 30
+    - trigger: state
+      entity_id: remote.wohnzimmer_tv
+      to: "off"
+      for:
+        minutes: 10
+    - trigger: state
+      entity_id:
+        - light.wohnzimmer_stehlampe
+        - light.wohnzimmer_lichterkette
+      to: "on"
+      for:
+        minutes: 35
+  conditions:
+    - condition: time
+      after: "21:00:00"
+      before: "07:00:00"
+    # nur, wenn überhaupt eine der Lampen an ist
+    - condition: or
+      conditions:
+        - condition: state
+          entity_id: light.wohnzimmer_stehlampe
+          state: "on"
+        - condition: state
+          entity_id: light.wohnzimmer_lichterkette
+          state: "on"
+    - condition: state
+      entity_id: remote.wohnzimmer_tv
+      state: "off"
+    # Wohnzimmer seit 5 Minuten leer (nicht nur gerade, Radar blinkt kurz auf off)
+    - condition: state
+      entity_id: binary_sensor.wohnzimmer_praesenz
+      state: "off"
+      for:
+        minutes: 5
+    # Esszimmer seit 30 Minuten ruhig
+    - condition: state
+      entity_id: binary_sensor.esszimmer_bewegung
+      state: "off"
+      for:
+        minutes: 30
+  actions:
+    - action: light.turn_off
+      target:
+        entity_id:
+          - light.wohnzimmer_stehlampe
+          - light.wohnzimmer_lichterkette
+    - action: telegram_bot.send_message
+      data:
+        message: "Wohnzimmer leer: Stehlampe und Lichterkette aus"

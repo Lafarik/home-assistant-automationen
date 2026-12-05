@@ -1,0 +1,159 @@
+# Gute Nacht: Rollläden zu, wenn das Wohnzimmer zur Ruhe kommt
+# Artikel: https://schaltzuhause.de/rollladen-smart-steuern
+#          https://schaltzuhause.de/aqara-fp2-praesenzmelder-home-assistant
+#
+# Ab 22 Uhr schließen Terrassentür, Küchentür, Wohnzimmer 1 und Küchenfenster, sobald
+# Fernseher und Lampen aus und beide Türen zu sind. Der Präsenzmelder im Wohnzimmer
+# sperrt, solange jemand da ist, und ist zugleich Auffangnetz: Zehn Minuten leer reichen
+# als Auslöser, auch wenn sonst nichts mehr passiert. Um 02:00 gibt es einen harten
+# Rückfall gegen einen hängenden Präsenzwert.
+# Mit dem Schalter „Terrassentür nachts offen lassen“ (Katze noch draußen, Gäste) bleibt
+# nur die Terrassentür offen. Eine zweite Automation setzt ihn morgens um 06:00 zurück.
+#
+# Vorher anlegen:
+#   - Helfer „Schalter“ (input_boolean) mit der ID terrassentuer_nachts_offen_lassen.
+# Anpassen:
+#   - binary_sensor.terrassentuer_kontakt: Tür-/Fensterkontakt der Terrassentür (on = offen).
+#   - sensor.kuechentuer_griffstellung: Fenstergriff-Sensor der Küchentür (open/tilt/closed).
+#     Mit einem einfachen Kontakt: binary_sensor mit state "off" statt "closed".
+#   - binary_sensor.wohnzimmer_praesenz: Präsenzmelder (bei mir Aqara FP2).
+#   - Lampen und Fernseher, Rollläden (cover.*).
+#   - Die Trigger und Bedingungen light.turned_off / light.is_off / media_player.is_off
+#     gibt es seit Home Assistant 2026.7. Bei älteren Versionen state-Trigger nehmen.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat (optional).
+
+- id: rollladen_gute_nacht
+  alias: "Gute Nacht: Rollläden zu"
+  description: >-
+    Ereignisbasiert: 22 Uhr, Fernseher aus, Terrassentür zu, Lampen aus, Küchentür zu,
+    Wohnzimmer 10 Minuten leer, 02:00 als Rückfall. Präsenz im Wohnzimmer sperrt bis 02:00.
+  mode: single
+  triggers:
+    - trigger: time
+      at: "22:00:00"
+    - trigger: state
+      entity_id: media_player.wohnzimmer_tv
+      to: "off"
+    - trigger: state
+      entity_id: binary_sensor.terrassentuer_kontakt
+      to: "off"
+    - trigger: light.turned_off
+      target:
+        entity_id: light.wohnzimmer_stehlampe
+      options:
+        behavior: each
+    - trigger: light.turned_off
+      target:
+        entity_id: light.wohnzimmer_ecklampe
+      options:
+        behavior: each
+    # Die Küchentür muss auch Auslöser sein, nicht nur Bedingung: Schließt sie als
+    # Letztes, liefe die Automation sonst nicht mehr an. Ohne from:, damit auch
+    # gekippt -> zu zählt.
+    - trigger: state
+      entity_id: sensor.kuechentuer_griffstellung
+      to: closed
+    # Auffangnetz: Sind Fernseher und Lampen beim Zubettgehen schon aus, ändert sich
+    # nichts mehr. Zehn Minuten leeres Wohnzimmer lösen dann trotzdem aus.
+    - trigger: state
+      entity_id: binary_sensor.wohnzimmer_praesenz
+      to: "off"
+      for:
+        minutes: 10
+    # Harter Rückfall gegen einen hängenden Präsenzwert
+    - trigger: time
+      at: "02:00:00"
+  conditions:
+    - condition: state
+      entity_id: binary_sensor.terrassentuer_kontakt
+      state: "off"
+    - condition: time
+      after: "22:00:00"
+      before: "05:00:00"
+    # Terrassentür-Rollladen ist noch nicht unten
+    - condition: numeric_state
+      entity_id: cover.wohnzimmer_rollladen_3
+      attribute: current_position
+      above: 15
+    - condition: light.is_off
+      target:
+        entity_id: light.wohnzimmer_ecklampe
+      options:
+        behavior: any
+    - condition: light.is_off
+      target:
+        entity_id: light.wohnzimmer_stehlampe
+      options:
+        behavior: any
+    - condition: media_player.is_off
+      target:
+        entity_id: media_player.wohnzimmer_tv
+      options:
+        behavior: any
+    - condition: state
+      entity_id: sensor.kuechentuer_griffstellung
+      state: closed
+    # Sperre, solange jemand im Wohnzimmer ist. "Seit 5 Minuten leer" statt "gerade leer",
+    # weil Radar-Präsenzmelder bei ruhig sitzenden Personen kurz auf off fallen.
+    # Fällt der Melder ganz aus, greift das Zeitfenster ab 02:00.
+    - condition: or
+      conditions:
+        - condition: state
+          entity_id: binary_sensor.wohnzimmer_praesenz
+          state: "off"
+          for:
+            minutes: 5
+        - condition: time
+          after: "02:00:00"
+          before: "05:00:00"
+  actions:
+    # Ist die Nachtfreigabe an, bleibt nur die Terrassentür offen, der Rest läuft normal.
+    - if:
+        - condition: state
+          entity_id: input_boolean.terrassentuer_nachts_offen_lassen
+          state: "off"
+      then:
+        - action: cover.close_cover
+          target:
+            entity_id: cover.wohnzimmer_rollladen_3
+      else:
+        - action: telegram_bot.send_message
+          data:
+            message: "Terrassentür bleibt offen – Nachtfreigabe ist an."
+    - action: cover.close_cover
+      target:
+        entity_id: cover.kueche_rollladen_tuer
+    - action: telegram_bot.send_message
+      data:
+        message: "Gute Nacht! Alles zu."
+    - action: cover.close_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_1
+    - action: cover.close_cover
+      target:
+        entity_id: cover.kueche_rollladen_fenster
+    - action: light.turn_off
+      target:
+        entity_id: light.wohnzimmer_ecklampe
+
+- id: rollladen_nachtfreigabe_morgens_zuruecksetzen
+  alias: "Nachtfreigabe Terrassentür morgens zurücksetzen"
+  description: >-
+    Setzt die Nachtfreigabe jeden Morgen zurück, damit ein vergessenes „an“ die
+    Gute-Nacht-Automation nicht dauerhaft blockiert.
+  mode: single
+  triggers:
+    - trigger: time
+      at: "06:00:00"
+  conditions:
+    # nur melden und schalten, wenn die Freigabe wirklich an war
+    - condition: state
+      entity_id: input_boolean.terrassentuer_nachts_offen_lassen
+      state: "on"
+  actions:
+    - action: input_boolean.turn_off
+      target:
+        entity_id: input_boolean.terrassentuer_nachts_offen_lassen
+    - action: telegram_bot.send_message
+      data:
+        message: "Nachtfreigabe Terrassentür automatisch zurückgesetzt."

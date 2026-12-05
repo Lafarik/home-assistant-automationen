@@ -1,0 +1,62 @@
+# evcc-Selbstheilung: Neustart, wenn der PV-Wert tagsüber auf 0 W hängen bleibt
+# Artikel: https://wattzuhause.de/evcc-pv-ueberschuss-laden
+#
+# Ältere SMA-Wechselrichter erlauben nur eine Speedwire-Sitzung. Bricht sie ab, zeigt
+# evcc tagsüber dauerhaft 0 W PV. Steht der PV-Wert 12 Minuten auf 0, obwohl die Sonne
+# scheint (Netzeinspeisung über 150 W oder Wetterstation über 100 W/m²), startet diese
+# Automation die evcc-App neu und schickt eine Nachricht. Geprüft wird alle 15 Minuten
+# und sobald die Einspeisung über 150 W steigt.
+#
+# Anpassen:
+#   - sensor.evcc_solar_power: PV-Leistung aus der evcc-Integration. Die Bedingung prüft
+#     den Text "0.0"; liefert dein Sensor "0", den Wert anpassen.
+#   - sensor.netz_einspeisung: Einspeisung ins Netz in W (positiv), z. B. vom Netzzähler.
+#   - binary_sensor.wetterstation_aktuell und sensor.aussen_sonnenstrahlung: optional.
+#     Der erste verhindert Neustarts, wenn die Wetterstation einen alten Wert hält.
+#     Ohne Wetterstation den ganzen and-Block löschen.
+#   - app: Kennung der evcc-App (Einstellungen > Apps > evcc, steht in der Adresszeile).
+#     Der Platzhalter <slug_der_evcc_app> muss ersetzt werden. Läuft evcc in Docker,
+#     die Neustart-Aktion ersetzen.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat.
+
+- id: evcc_selbstheilung_pv_null
+  alias: "evcc-Selbstheilung (PV-Wert eingefroren)"
+  mode: single
+  triggers:
+    - trigger: time_pattern
+      minutes: "/15"
+    - trigger: numeric_state
+      entity_id: sensor.netz_einspeisung
+      above: 150
+  conditions:
+    - condition: sun
+      after: sunrise
+      before: sunset
+    - condition: state
+      entity_id: sensor.evcc_solar_power
+      state: "0.0"
+      for:
+        minutes: 12
+    - condition: or
+      conditions:
+        - condition: numeric_state
+          entity_id: sensor.netz_einspeisung
+          above: 150
+        # Strahlung nur zählen, wenn die Wetterstation aktuelle Werte liefert
+        - condition: and
+          conditions:
+            - condition: state
+              entity_id: binary_sensor.wetterstation_aktuell
+              state: "on"
+            - condition: numeric_state
+              entity_id: sensor.aussen_sonnenstrahlung
+              above: 100
+  actions:
+    - action: telegram_bot.send_message
+      data:
+        message: >-
+          ♻️ evcc-Selbstheilung: PV-Leistung hing über 12 min auf 0 W trotz Sonne/Einspeisung,
+          evcc-App wird neu gestartet.
+    - action: hassio.app_restart
+      data:
+        app: "<slug_der_evcc_app>"

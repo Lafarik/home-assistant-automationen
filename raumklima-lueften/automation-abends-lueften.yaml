@@ -1,0 +1,136 @@
+# Abends lüften: Freigabe nach absoluter Feuchte, je Etage
+# Artikel: https://schaltzuhause.de/shelly-wall-display-erfahrung
+#
+# Ab 18 Uhr rechnet die Automation aus Temperatur und relativer Feuchte die absolute
+# Feuchte (g/m³) drinnen und draußen. Die Lüftungsfreigabe kommt nur, wenn es draußen
+# mindestens 0,5 °C kühler ist und die Luft draußen nicht feuchter ist (Spielraum
+# 0,5 g/m³), und zwar seit 10 Minuten. Das verhindert, dass man abends feuchte
+# Sommerluft ins kühle Haus lässt. Gemeldet wird nur an warmen Tagen
+# (Vorhersage ab 28 °C oder Etage ab 25 °C).
+#
+# Formel (Magnus): AH = 6,112 · e^(17,67·T / (T+243,5)) · RH · 2,1674 / (273,15+T)
+#
+# Anpassen:
+#   - Erdgeschoss: zwei Temperaturfühler (Mittelwert) und ein Feuchtefühler. Bei mir
+#     Shelly Wall Display im Wohnzimmer (Temperatur + Feuchte) und Thermostat in der Küche.
+#     Die Entitäten stehen im Auslöser eg_open und unter variables (eg_temp_1, eg_temp_2, eg_feuchte).
+#   - Obergeschoss: Paare aus Temperatur und Feuchte, im Auslöser og_open und unter
+#     variables (og_paare). Der Auslöser verlangt, dass alle vier Paare Werte liefern.
+#   - sensor.aussen_temperatur, sensor.aussen_luftfeuchte, weather.forecast_home.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat.
+
+- id: raumklima_abends_lueften
+  alias: "Hitzeschutz – abends etagenweise lüften"
+  description: >-
+    Abendliche Lüftungsfreigabe getrennt nach Etage. Vorhersage ab 28 °C oder Etage ab
+    25 °C. Temperatur und absolute Feuchte müssen mindestens 10 Minuten günstig sein.
+  mode: queued
+  max: 5
+  variables:
+    eg_temp_1: sensor.wohnzimmer_temperatur
+    eg_temp_2: sensor.kueche_temperatur
+    eg_feuchte: sensor.wohnzimmer_luftfeuchte
+    og_paare:
+      - [sensor.arbeitszimmer_temperatur, sensor.arbeitszimmer_luftfeuchte]
+      - [sensor.ankleide_temperatur, sensor.ankleide_luftfeuchte]
+      - [sensor.schlafzimmer_temperatur, sensor.schlafzimmer_luftfeuchte]
+      - [sensor.bad_temperatur, sensor.bad_luftfeuchte]
+  triggers:
+    - trigger: template
+      id: eg_open
+      for: "00:10:00"
+      value_template: >-
+        {%- set t1 = states('sensor.wohnzimmer_temperatur')|float(-99) -%}
+        {%- set t2 = states('sensor.kueche_temperatur')|float(-99) -%}
+        {%- set RH = states('sensor.wohnzimmer_luftfeuchte')|float(-1) -%}
+        {%- set T = (t1 + t2) / 2 -%}
+        {%- set AH = 6.112 * (e ** ((17.67*T)/(T+243.5))) * RH * 2.1674 / (273.15+T) -%}
+        {%- set OT = states('sensor.aussen_temperatur')|float(99) -%}
+        {%- set ORH = states('sensor.aussen_luftfeuchte')|float(-1) -%}
+        {%- set OAH = 6.112 * (e ** ((17.67*OT)/(OT+243.5))) * ORH * 2.1674 / (273.15+OT) -%}
+        {{ now().hour >= 18 and t1 > -50 and t2 > -50 and RH > 0 and OT <= T - 0.5 and OAH <= AH + 0.5 }}
+    - trigger: template
+      id: og_open
+      for: "00:10:00"
+      value_template: >-
+        {%- set pairs = [('sensor.arbeitszimmer_temperatur', 'sensor.arbeitszimmer_luftfeuchte'),
+                         ('sensor.ankleide_temperatur', 'sensor.ankleide_luftfeuchte'),
+                         ('sensor.schlafzimmer_temperatur', 'sensor.schlafzimmer_luftfeuchte'),
+                         ('sensor.bad_temperatur', 'sensor.bad_luftfeuchte')] -%}
+        {%- set ns = namespace(ts=[], ahs=[]) -%}
+        {%- for p in pairs -%}
+        {%- set T = states(p[0])|float(-99) -%}
+        {%- set RH = states(p[1])|float(-1) -%}
+        {%- if T > -50 and RH > 0 -%}
+        {%- set AH = 6.112 * (e ** ((17.67*T)/(T+243.5))) * RH * 2.1674 / (273.15+T) -%}
+        {%- set ns.ts = ns.ts + [T] -%}
+        {%- set ns.ahs = ns.ahs + [AH] -%}
+        {%- endif -%}
+        {%- endfor -%}
+        {%- set T = ns.ts|average if ns.ts|count else -99 -%}
+        {%- set AH = ns.ahs|average if ns.ahs|count else 99 -%}
+        {%- set OT = states('sensor.aussen_temperatur')|float(99) -%}
+        {%- set ORH = states('sensor.aussen_luftfeuchte')|float(-1) -%}
+        {%- set OAH = 6.112 * (e ** ((17.67*OT)/(OT+243.5))) * ORH * 2.1674 / (273.15+OT) -%}
+        {{ now().hour >= 18 and ns.ts|count == 4 and ns.ahs|count == 4 and OT <= T - 0.5 and OAH <= AH + 0.5 }}
+  conditions: []
+  actions:
+    - action: weather.get_forecasts
+      target:
+        entity_id: weather.forecast_home
+      data:
+        type: daily
+      response_variable: daily
+    - variables:
+        forecast_max: "{{ daily['weather.forecast_home']['forecast'][0]['temperature'] | float(0) }}"
+        eg_temp: >-
+          {%- set T = (states(eg_temp_1)|float(-99) + states(eg_temp_2)|float(-99)) / 2 -%}
+          {{ T|round(2) }}
+        eg_ah: >-
+          {%- set T = (states(eg_temp_1)|float(-99) + states(eg_temp_2)|float(-99)) / 2 -%}
+          {%- set RH = states(eg_feuchte)|float(-1) -%}
+          {{ (6.112 * (e ** ((17.67*T)/(T+243.5))) * RH * 2.1674 / (273.15+T))|round(2) }}
+        og_temp: >-
+          {%- set ns = namespace(ts=[]) -%}
+          {%- for p in og_paare -%}
+          {%- set T = states(p[0])|float(-99) -%}{%- set RH = states(p[1])|float(-1) -%}
+          {%- if T > -50 and RH > 0 -%}{%- set ns.ts = ns.ts + [T] -%}{%- endif -%}
+          {%- endfor -%}
+          {{ (ns.ts|average if ns.ts|count else -99)|round(2) }}
+        og_ah: >-
+          {%- set ns = namespace(ahs=[]) -%}
+          {%- for p in og_paare -%}
+          {%- set T = states(p[0])|float(-99) -%}{%- set RH = states(p[1])|float(-1) -%}
+          {%- if T > -50 and RH > 0 -%}
+          {%- set ns.ahs = ns.ahs + [6.112 * (e ** ((17.67*T)/(T+243.5))) * RH * 2.1674 / (273.15+T)] -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ (ns.ahs|average if ns.ahs|count else 99)|round(2) }}
+        outside_ah: >-
+          {%- set OT = states('sensor.aussen_temperatur')|float(99) -%}
+          {%- set ORH = states('sensor.aussen_luftfeuchte')|float(-1) -%}
+          {{ (6.112 * (e ** ((17.67*OT)/(OT+243.5))) * ORH * 2.1674 / (273.15+OT))|round(2) }}
+    - condition: template
+      value_template: >-
+        {{ forecast_max >= 28
+           or (trigger.id == 'eg_open' and eg_temp|float >= 25)
+           or (trigger.id == 'og_open' and og_temp|float >= 25) }}
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: eg_open
+          sequence:
+            - action: telegram_bot.send_message
+              data:
+                message: >-
+                  🌙 Erdgeschoss lüften: draußen {{ states('sensor.aussen_temperatur') }} °C / {{ outside_ah }} g/m³,
+                  EG Ø {{ eg_temp }} °C / {{ eg_ah }} g/m³. Temperatur und Feuchte sind seit 10 Minuten günstig.
+        - conditions:
+            - condition: trigger
+              id: og_open
+          sequence:
+            - action: telegram_bot.send_message
+              data:
+                message: >-
+                  🌙 Obergeschoss lüften: draußen {{ states('sensor.aussen_temperatur') }} °C / {{ outside_ah }} g/m³,
+                  OG Ø {{ og_temp }} °C / {{ og_ah }} g/m³. Temperatur und Feuchte sind seit 10 Minuten günstig.

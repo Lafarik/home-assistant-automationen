@@ -1,0 +1,84 @@
+# PV-Überschuss in die Wärmepumpe
+# Artikel: https://wattzuhause.de/waermepumpe-ebus-home-assistant
+#
+# Speist die PV-Anlage 10 Minuten lang mehr als 1,5 kW ins Netz ein, lädt die
+# Wärmepumpe: in der Heizsaison mit höherem Raumsoll (24 °C), sonst Warmwasser auf 52 °C
+# mit Sofortladung. Fällt die Einspeisung 10 Minuten unter 300 W, geht der Sollwert
+# zurück (22 °C bzw. 45 °C).
+#
+# Anpassen:
+#   - sensor.evcc_grid_power: Netzleistung in W, negativ = Einspeisung (hier aus evcc,
+#     jeder Netzzähler mit Vorzeichen geht).
+#   - input_boolean.heizung_aktiv: Schalter Heizsaison.
+#   - input_boolean.ww_legionellenschutz_aktiv: sperrt während eines Legionellenlaufs, damit
+#     dessen Sollwert nicht überschrieben wird. Ohne so einen Lauf die Bedingung löschen.
+#   - MQTT-Themen und Temperaturen wie in automation-guenstigste-stunde.yaml.
+
+- id: waermepumpe_pv_ueberschuss
+  alias: "Wärmepumpe: PV-Überschuss laden"
+  description: >-
+    Bei PV-Überschuss (Einspeisung über 1,5 kW, 10 min) Wärmepumpe laden: Heizsaison
+    Raumsoll, sonst Warmwasser mit Sofortladung. Rücknahme, wenn der Überschuss weg ist.
+  mode: single
+  triggers:
+    - trigger: numeric_state
+      entity_id: sensor.evcc_grid_power
+      below: -1500
+      for:
+        minutes: 10
+      id: surplus_on
+    - trigger: numeric_state
+      entity_id: sensor.evcc_grid_power
+      above: -300
+      for:
+        minutes: 10
+      id: surplus_off
+  conditions:
+    - condition: state
+      entity_id: input_boolean.ww_legionellenschutz_aktiv
+      state: "off"
+  actions:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: surplus_on
+          sequence:
+            - if:
+                - condition: state
+                  entity_id: input_boolean.heizung_aktiv
+                  state: "on"
+              then:
+                - action: mqtt.publish
+                  data:
+                    topic: ebusd/mc/TempDesired/set
+                    payload: "24"
+              else:
+                - action: mqtt.publish
+                  data:
+                    topic: ebusd/hwc/SetTempDesired/set
+                    payload: "52"
+                    qos: 2
+                - action: mqtt.publish
+                  data:
+                    topic: ebusd/hwc/Load/set
+                    payload: "on"
+                    qos: 2
+        - conditions:
+            - condition: trigger
+              id: surplus_off
+          sequence:
+            - if:
+                - condition: state
+                  entity_id: input_boolean.heizung_aktiv
+                  state: "on"
+              then:
+                - action: mqtt.publish
+                  data:
+                    topic: ebusd/mc/TempDesired/set
+                    payload: "22"
+              else:
+                - action: mqtt.publish
+                  data:
+                    topic: ebusd/hwc/SetTempDesired/set
+                    payload: "45"
+                    qos: 2

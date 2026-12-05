@@ -1,0 +1,3 @@
+# Wärmepumpe per eBUS
+
+Automationen für eine Vaillant geoTHERM, die über einen eBUS-Adapter, ebusd und MQTT in Home Assistant hängt, dazu ein Shelly Pro 3EM als Stromzähler in der Zuleitung. Gesteuert wird nach Strompreis und PV-Überschuss, überwacht werden Anlagendruck, Störungen, kalter Speicher und ebusd selbst, montags kommt ein Wochenbericht. Die MQTT-Themen, Sollwerte und Sensoren hängen von deiner Anlage ab: erst einen Monat nur lesen, dann einen Sollwert von Hand schreiben und am Display prüfen, erst danach automatisieren. Aufbau und Fallen stehen im Artikel [Wärmepumpe per eBUS in Home Assistant](https://wattzuhause.de/waermepumpe-ebus-home-assistant), der Zähler im Artikel [Shelly Pro 3EM in der Praxis](https://wattzuhause.de/shelly-pro-3em-praxis).

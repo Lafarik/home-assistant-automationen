@@ -1,0 +1,85 @@
+# eBUS-Wächter: ebusd-App neu starten, wenn keine Werte mehr kommen
+# Artikel: https://wattzuhause.de/waermepumpe-ebus-home-assistant
+#
+# Erkennt, wenn ebusd keine Werte der Wärmepumpe mehr liefert, und startet die App
+# einmal neu. Erfolg steht nur im Logbuch. Eine Meldung kommt nur, wenn die Werte
+# 25 Minuten nach dem Neustart noch fehlen; dann muss ein Mensch an Adapter oder
+# Wärmepumpe. Ohne diesen Wächter wären auch die Warmwasser-Alarme blind.
+#
+# Anpassen:
+#   - binary_sensor.ebusd_running: meldet ebusd selbst per MQTT.
+#   - sensor.wp_heizstab_stunden_warmwasser: ein Zähler der Wärmepumpe, der nach einem
+#     ebusd-Neustart normalerweise nach 10–15 Minuten wieder da ist (daher 45 Minuten).
+#   - sensor.warmwasser_speicher_temperatur: Speichertemperatur.
+#   - app: Kennung der ebusd-App (Einstellungen > Apps > ebusd, steht in der Adresszeile).
+#     Der Platzhalter <slug_der_ebusd_app> muss ersetzt werden.
+#   - Läuft ebusd nicht als App, sondern als Docker-Container: die Neustart-Aktion
+#     entsprechend ersetzen.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat.
+
+- id: waermepumpe_ebusd_waechter
+  alias: "eBUS-Wächter: ebusd-App neu starten"
+  mode: single
+  max_exceeded: silent
+  triggers:
+    # ebusd selbst meldet nicht mehr „läuft“
+    - trigger: state
+      entity_id: binary_sensor.ebusd_running
+      to: ["off", "unavailable"]
+      for:
+        minutes: 15
+      id: running
+    # ebusd läuft, aber die Zähler der Wärmepumpe kommen nicht zurück
+    - trigger: state
+      entity_id: sensor.wp_heizstab_stunden_warmwasser
+      to: ["unavailable", "unknown"]
+      for:
+        minutes: 45
+      id: zaehler
+    # Speichertemperatur fehlt
+    - trigger: state
+      entity_id: sensor.warmwasser_speicher_temperatur
+      to: ["unavailable", "unknown"]
+      for:
+        minutes: 30
+      id: speicher
+  conditions: []
+  actions:
+    - variables:
+        grund: >-
+          {{ {'running': 'ebusd meldet nicht mehr läuft (15 min)',
+              'zaehler': 'WP-Zähler fehlen seit 45 min',
+              'speicher': 'Speichertemperatur fehlt seit 30 min'}.get(trigger.id, trigger.id) }}
+    - action: logbook.log
+      data:
+        name: eBUS-Wächter
+        message: "startet ebusd neu: {{ grund }}"
+        entity_id: binary_sensor.ebusd_running
+    - action: hassio.app_restart
+      data:
+        app: "<slug_der_ebusd_app>"
+      continue_on_error: true
+    # wait_template statt wait_for_trigger: Die Werte können schon beim Start wieder da sein.
+    - wait_template: >-
+        {{ is_state('binary_sensor.ebusd_running', 'on')
+           and states('sensor.wp_heizstab_stunden_warmwasser') not in ['unavailable', 'unknown']
+           and states('sensor.warmwasser_speicher_temperatur') not in ['unavailable', 'unknown'] }}
+      timeout:
+        minutes: 25
+      continue_on_timeout: true
+    - if:
+        - condition: template
+          value_template: "{{ wait.completed }}"
+      then:
+        - action: logbook.log
+          data:
+            name: eBUS-Wächter
+            message: "ebusd automatisch wiederhergestellt ({{ grund }})"
+            entity_id: binary_sensor.ebusd_running
+      else:
+        - action: telegram_bot.send_message
+          data:
+            message: >-
+              ⚠️ *eBUS-Wächter:* ebusd liefert auch 25 Minuten nach dem automatischen Neustart
+              keine Werte der Wärmepumpe ({{ grund }}). Bitte eBUS-Adapter (Strom, Netz) und
+              Wärmepumpe prüfen. Die Warmwasser-Alarme sind solange blind.

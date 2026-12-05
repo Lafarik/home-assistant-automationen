@@ -1,0 +1,51 @@
+# Wärmepumpe: Wochenbericht am Montagmorgen
+# Artikel: https://wattzuhause.de/waermepumpe-ebus-home-assistant
+#          https://wattzuhause.de/shelly-pro-3em-praxis
+#
+# Montags um 08:00 eine Zusammenfassung: Arbeitszahl für Monat und Jahr, Verdichterstarts
+# und Laufzeit je Start, Heizstab-Stunden, Anlagendruck, Druckschutz-Abschaltungen,
+# Störcode, Speicher- und Außentemperatur.
+#
+# Vorher anlegen (Helfer):
+#   - Zähler-Helfer (Utility Meter) mit Zyklus Tag/Monat/Jahr auf die Gesamtzähler:
+#     Umweltertrag (ebusd, bei Vaillant YieldTotal), Strom der Wärmepumpe (Shelly Pro 3EM), Verdichterstarts,
+#     Verdichterstunden, Heizstab-Stunden Warmwasser und Heizung.
+#     „Starts gestern“ nutzt das Attribut last_period des Tages-Zählers.
+#   - Template-Sensoren sensor.wp_jaz_monat und sensor.wp_jaz_jahr für die Arbeitszahl.
+#     Achtung: Meldet die Wärmepumpe wie meine geoTHERM nur den Umweltertrag, ist die
+#     Arbeitszahl (Umweltertrag + Strom) / Strom, nicht Umweltertrag / Strom.
+# Anpassen:
+#   - Alle sensor.wp_* auf die eigenen Namen umstellen.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat.
+
+- id: waermepumpe_wochenbericht
+  alias: "Wärmepumpe: Wochenbericht"
+  mode: single
+  triggers:
+    - trigger: time
+      at: "08:00:00"
+  conditions:
+    - condition: time
+      weekday: [mon]
+  actions:
+    - action: telegram_bot.send_message
+      data:
+        message: |-
+          📊 *Wärmepumpe – Wochenbericht* ({{ now().strftime('%d.%m.%Y') }})
+
+          *Effizienz*
+          • JAZ Monat: {{ states('sensor.wp_jaz_monat') }} (Umweltertrag {{ states('sensor.wp_umweltertrag_monat') }} kWh / Strom {{ states('sensor.wp_strom_monat') | round(0) }} kWh)
+          • JAZ Jahr: {{ states('sensor.wp_jaz_jahr') }} (Umweltertrag {{ states('sensor.wp_umweltertrag_jahr') }} kWh / Strom {{ states('sensor.wp_strom_jahr') | round(0) }} kWh)
+
+          *Takten*
+          • Verdichterstarts Monat: {{ states('sensor.wp_verdichterstarts_monat') }} (Ø {{ (states('sensor.wp_verdichterstarts_monat') | float(0) / now().day) | round(1) }}/Tag)
+          • Starts gestern: {{ state_attr('sensor.wp_verdichterstarts_tag', 'last_period') }} · Laufzeit je Start gestern: {{ ((state_attr('sensor.wp_verdichterstunden_tag', 'last_period') | float(0)) * 60 / (state_attr('sensor.wp_verdichterstarts_tag', 'last_period') | float(1))) | round(0) }} min
+
+          *Heizstab*
+          • Warmwasser Monat: {{ states('sensor.wp_heizstab_ww_stunden_monat') }} h · Heizung Monat: {{ states('sensor.wp_heizstab_heizung_stunden_monat') }} h
+
+          *Zustand*
+          • Anlagendruck: {{ states('sensor.wp_anlagendruck') }} bar
+          • Druckschutz-Abschaltungen gesamt: Hochdruck {{ states('sensor.wp_druckschutz_hochdruck_zaehler') }} · Niederdruck {{ states('sensor.wp_druckschutz_niederdruck_zaehler') }}
+          • Fehlercode: {{ states('sensor.wp_fehlercode') }} · WW {{ states('sensor.warmwasser_speicher_temperatur') | round(1) }} °C · Außen {{ states('sensor.wp_aussentemperatur') | round(1) }} °C
+          • Verdichter gesamt: {{ states('sensor.wp_verdichterstarts_gesamt') }} Starts / {{ states('sensor.wp_verdichterstunden_gesamt') }} h

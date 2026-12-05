@@ -1,0 +1,49 @@
+# Rollläden abends nach Sonnenuntergang
+# Artikel: https://schaltzuhause.de/rollladen-smart-steuern
+#
+# Zwei feste Abendregeln:
+#   - 5 Minuten nach Sonnenuntergang fährt die Terrassentür auf 50 % (halb zu, man kommt noch raus).
+#   - 40 Minuten nach Sonnenuntergang schließen Küchenfenster und die übrigen Wohnzimmer-Rollläden.
+# Die Terrassentür und die Küchentür schließt später die Gute-Nacht-Automation.
+#
+# Anpassen:
+#   - Rollläden (cover.*) und die Versätze zum Sonnenuntergang.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat (optional).
+
+- id: rollladen_terrassentuer_halb_nach_sonnenuntergang
+  alias: "Terrassentür-Rollladen nach Sonnenuntergang auf 50 %"
+  mode: single
+  triggers:
+    - trigger: sun
+      event: sunset
+      offset: "00:05:00"
+  conditions: []
+  actions:
+    - action: cover.set_cover_position
+      target:
+        entity_id: cover.wohnzimmer_rollladen_3
+      data:
+        position: 50
+    - action: telegram_bot.send_message
+      data:
+        message: "Terrassentür-Rollladen auf 50 %"
+
+- id: rollladen_zu_nach_sonnenuntergang
+  alias: "Rollläden zu nach Sonnenuntergang"
+  mode: single
+  triggers:
+    - trigger: sun
+      event: sunset
+      offset: "00:40:00"
+  conditions: []
+  actions:
+    - action: cover.close_cover
+      target:
+        entity_id:
+          - cover.kueche_rollladen_fenster
+          - cover.wohnzimmer_rollladen_1
+          - cover.wohnzimmer_rollladen_2
+          - cover.wohnzimmer_rollladen_4
+    - action: telegram_bot.send_message
+      data:
+        message: "Rollläden zu nach Sonnenuntergang"

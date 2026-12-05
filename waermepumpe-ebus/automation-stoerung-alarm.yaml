@@ -1,0 +1,95 @@
+# Wärmepumpe: Meldung bei Störung, die sich wirklich auswirkt
+# Artikel: https://wattzuhause.de/waermepumpe-ebus-home-assistant
+#
+# Der Störcode der Wärmepumpe bleibt stehen, auch wenn die Anlage längst wieder läuft.
+# Deshalb meldet diese Automation erst nach 15 Minuten und nur, wenn die Störung wirkt:
+# Die Wärmepumpe zieht unter 150 W oder der Warmwasserspeicher hat unter 42 °C.
+# Morgens um 06:00 kommt eine Erinnerung, solange beides zutrifft. Wird der Code
+# quittiert (Zustand None), kommt eine Entwarnung. Quittieren geht nur am Display.
+#
+# Anpassen:
+#   - sensor.wp_fehlercode: Störcode der Wärmepumpe, „None“ = kein Fehler. Bei mir ein
+#     command_line-Sensor, der ebusd abfragt; das Attribut current_error_1 ist ein
+#     zweiter Code. Ohne dieses Attribut den Teil „Code2“ aus der Meldung löschen.
+#   - sensor.wp_leistung: Leistung der Wärmepumpe in W (bei mir Shelly Pro 3EM in der Zuleitung).
+#   - sensor.warmwasser_speicher_temperatur: Speichertemperatur aus ebusd.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat.
+
+- id: waermepumpe_stoerung_alarm
+  alias: "Wärmepumpe: Störung meldet sich nur, wenn sie wirkt"
+  mode: restart
+  triggers:
+    - trigger: state
+      entity_id: sensor.wp_fehlercode
+      id: change
+    - trigger: time
+      at: "06:00:00"
+      id: reminder
+  conditions: []
+  actions:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: change
+            - condition: not
+              conditions:
+                - condition: state
+                  entity_id: sensor.wp_fehlercode
+                  state: ["None", "unknown", "unavailable", ""]
+            - "{{ trigger.from_state is not none and trigger.from_state.state != trigger.to_state.state }}"
+          sequence:
+            - delay:
+                minutes: 15
+            - condition: not
+              conditions:
+                - condition: state
+                  entity_id: sensor.wp_fehlercode
+                  state: ["None", "unknown", "unavailable", ""]
+            - condition: or
+              conditions:
+                - condition: numeric_state
+                  entity_id: sensor.wp_leistung
+                  below: 150
+                - condition: numeric_state
+                  entity_id: sensor.warmwasser_speicher_temperatur
+                  below: 42
+            - action: telegram_bot.send_message
+              data:
+                message: |-
+                  🚨 *Wärmepumpe: Störung wirkt sich aus!* Code: {{ states('sensor.wp_fehlercode') }}, Code2: {{ state_attr('sensor.wp_fehlercode','current_error_1') }}. WW-Speicher {{ states('sensor.warmwasser_speicher_temperatur') | round(1) }} °C, WP-Verbrauch {{ states('sensor.wp_leistung') | round(0) }} W.
+
+                  Bitte am Display der Wärmepumpe quittieren.
+        - conditions:
+            - condition: trigger
+              id: change
+            - condition: state
+              entity_id: sensor.wp_fehlercode
+              state: "None"
+            - "{{ trigger.from_state is not none and trigger.from_state.state not in ['None','unknown','unavailable',''] }}"
+          sequence:
+            - action: telegram_bot.send_message
+              data:
+                message: "✅ Wärmepumpe: Störung {{ trigger.from_state.state }} quittiert/behoben – Fehlerspeicher leer."
+        - conditions:
+            - condition: trigger
+              id: reminder
+            - condition: not
+              conditions:
+                - condition: state
+                  entity_id: sensor.wp_fehlercode
+                  state: ["None", "unknown", "unavailable", ""]
+            - condition: or
+              conditions:
+                - condition: numeric_state
+                  entity_id: sensor.wp_leistung
+                  below: 150
+                - condition: numeric_state
+                  entity_id: sensor.warmwasser_speicher_temperatur
+                  below: 42
+          sequence:
+            - action: telegram_bot.send_message
+              data:
+                message: >-
+                  ⏰ *Erinnerung:* Störung {{ states('sensor.wp_fehlercode') }} steht noch an und wirkt sich aus
+                  (WW {{ states('sensor.warmwasser_speicher_temperatur') | round(1) }} °C /
+                  WP {{ states('sensor.wp_leistung') | round(0) }} W). Bitte am Display quittieren.

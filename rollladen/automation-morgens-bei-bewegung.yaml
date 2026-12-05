@@ -1,0 +1,57 @@
+# Rollladen in Küche und Wohnzimmer bei der ersten Bewegung auf
+# Artikel: https://schaltzuhause.de/rollladen-smart-steuern
+#
+# Ergänzt die festen Morgenzeiten: Wer früher in die Küche oder ins Esszimmer kommt,
+# bekommt den Rollladen sofort auf. Ist er schon offen, passiert nichts.
+#
+# Anpassen:
+#   - binary_sensor.kueche_bewegung, binary_sensor.esszimmer_bewegung: Bewegungsmelder (PIR).
+#   - cover.kueche_rollladen_tuer, cover.wohnzimmer_rollladen_1: die Rollläden dazu.
+#   - Zeitfenster: Küche 05:00–18:00, Wohnzimmer 06:30–12:00.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat (optional).
+
+- id: rollladen_kueche_bei_bewegung_auf
+  alias: "Rollladen Küche bei Bewegung auf"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.kueche_bewegung
+      to: "on"
+  conditions:
+    - condition: time
+      after: "05:00:00"
+      before: "18:00:00"
+    - condition: state
+      entity_id: cover.kueche_rollladen_tuer
+      state: closed
+  actions:
+    - action: cover.open_cover
+      target:
+        entity_id: cover.kueche_rollladen_tuer
+    - action: telegram_bot.send_message
+      data:
+        message: "Bewegung Küche: Rollladen auf"
+
+- id: rollladen_wohnzimmer_bei_bewegung_auf
+  alias: "Rollladen Wohnzimmer bei Bewegung auf"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.esszimmer_bewegung
+      to: "on"
+  conditions:
+    - condition: time
+      after: "06:30:00"
+      before: "12:00:00"
+    # nur, wenn der Rollladen noch (fast) zu ist
+    - condition: numeric_state
+      entity_id: cover.wohnzimmer_rollladen_1
+      attribute: current_position
+      below: 10
+  actions:
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_1
+    - action: telegram_bot.send_message
+      data:
+        message: "Bewegung Esszimmer: Rollladen auf"

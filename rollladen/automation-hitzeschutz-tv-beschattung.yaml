@@ -1,0 +1,294 @@
+# Hitzeschutz & TV-Beschattung (Koordinator)
+# Artikel: https://schaltzuhause.de/rollladen-smart-steuern
+#
+# Eine Automation für zwei Aufgaben:
+#   1. Hitzeschutz: An heißen Tagen (Vorhersage über 28 °C oder gemessen über 26 °C)
+#      fahren die Rollläden nach Sonnenstand und echter Einstrahlung herunter.
+#   2. Fernsehmodus (Kino-Modus): Läuft der Fernseher seit 3 Minuten und ist es draußen
+#      hell, fahren die Rollläden am Fernseher ein Stück herunter. Im Dunkeln mit
+#      laufendem Fernseher fahren sie zu.
+# Regeln: Die stärkere Beschattung gewinnt. Fernseher aus öffnet nie einen aktiven
+# Hitzeschutz. Wieder aufgefahren (80 %) wird nur nach oben und nicht mehr am späten
+# Nachmittag (Sonne im Westen und unter 8°), damit die Abendautomation übernimmt.
+# Die Terrassentür bleibt immer mindestens 50 % offen.
+#
+# Anpassen:
+#   - Rollläden (0 = zu, 100 = offen). Bei mir:
+#       Ostseite: cover.kueche_rollladen_fenster (Variablen *_ku2), cover.wohnzimmer_rollladen_1
+#                 (*_wz1), cover.schlafzimmer_rollladen (*_bedroom)
+#       Südseite: cover.wohnzimmer_rollladen_2 (*_wz2, direkt hinter dem Fernseher),
+#                 cover.wohnzimmer_rollladen_3 (*_wz3, Terrassentür), cover.wohnzimmer_rollladen_4 (*_wz4)
+#     Die Entitäten stehen in target_*, any_change und in der for_each-Liste.
+#   - Himmelsrichtungen über den Azimut der Sonne: 55–125° Ostseite, 125–245° Südseite,
+#     ab 245° verlässt die Sonne die Südseite. Für andere Fensterlagen anpassen.
+#   - sensor.aussen_temperatur, sensor.aussen_sonnenstrahlung (W/m²), sensor.aussen_helligkeit (lx):
+#     bei mir eine Wetterstation auf dem Dach. Die Schwellen 120/250/300 W/m² passen zu ihr.
+#   - binary_sensor.aussen_hell_fuer_tv: Schwellwert-Helfer auf die Außenhelligkeit (bei mir 700 lx).
+#   - binary_sensor.tageslicht: Template-Helfer „draußen ist es hell“.
+#   - weather.forecast_home: eine Wetter-Entität mit Tagesvorhersage.
+#   - media_player.wohnzimmer_tv und remote.wohnzimmer_tv: der Fernseher (eine der beiden reicht).
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat. Wer keine
+#     Meldung will, löscht den letzten Block.
+
+- id: rollladen_hitzeschutz_tv_beschattung
+  alias: "Hitzeschutz & TV-Beschattung – Koordinator"
+  description: >-
+    Hitze- und Sonnenschutz plus Blendschutz beim Fernsehen in einer Automation.
+    Die stärkere Beschattung gewinnt, Fernseher aus öffnet nie einen aktiven
+    Hitzeschutz. Wieder auffahren nur nach oben und nicht am späten Nachmittag.
+  mode: restart
+  triggers:
+    - trigger: homeassistant
+      event: start
+      id: start
+    - trigger: time
+      at: "05:30:00"
+      id: morning_check
+    - trigger: time
+      at: "07:05:00"
+      id: morning_recheck
+    # Sonne erreicht die Ostseite
+    - trigger: template
+      id: east
+      value_template: >-
+        {{ state_attr('sun.sun','elevation')|float(0) > 1
+           and state_attr('sun.sun','azimuth')|float(0) >= 55
+           and state_attr('sun.sun','azimuth')|float(0) < 125 }}
+    # Sonne erreicht die Südseite
+    - trigger: template
+      id: south
+      value_template: >-
+        {{ state_attr('sun.sun','azimuth')|float(0) >= 125
+           and state_attr('sun.sun','azimuth')|float(0) < 245 }}
+    # Sonne verlässt die Südseite
+    - trigger: template
+      id: south_end
+      value_template: "{{ state_attr('sun.sun','azimuth')|float(0) >= 245 }}"
+    - trigger: state
+      entity_id: binary_sensor.schlafzimmer_fenster_kontakt
+      id: bedroom_window
+    # Erst nach 20 Minuten echter Dunkelheit aufhellen
+    - trigger: numeric_state
+      entity_id: sensor.aussen_sonnenstrahlung
+      below: 120
+      for: "00:20:00"
+      id: dark
+    # Erst nach 5 Minuten echter Sonne beschatten
+    - trigger: numeric_state
+      entity_id: sensor.aussen_sonnenstrahlung
+      above: 250
+      for: "00:05:00"
+      id: bright
+    - trigger: state
+      entity_id: media_player.wohnzimmer_tv
+      to: "on"
+      for: "00:03:00"
+      id: tv_on
+    - trigger: state
+      entity_id: media_player.wohnzimmer_tv
+      to: "off"
+      for: "00:02:00"
+      id: tv_off
+    - trigger: state
+      entity_id: remote.wohnzimmer_tv
+      to: "on"
+      for: "00:03:00"
+      id: tv_remote_on
+    - trigger: state
+      entity_id: remote.wohnzimmer_tv
+      to: "off"
+      for: "00:02:00"
+      id: tv_remote_off
+    - trigger: state
+      entity_id: binary_sensor.aussen_hell_fuer_tv
+      to: "on"
+      for: "00:03:00"
+      id: brightness_on
+    - trigger: state
+      entity_id: binary_sensor.aussen_hell_fuer_tv
+      to: "off"
+      for: "00:03:00"
+      id: brightness_off
+    - trigger: state
+      entity_id: binary_sensor.tageslicht
+      to: "on"
+      id: daylight_on
+    - trigger: state
+      entity_id: binary_sensor.tageslicht
+      to: "off"
+      id: daylight_off
+    - trigger: numeric_state
+      entity_id: sensor.aussen_helligkeit
+      below: 200
+      for: "00:03:00"
+      id: tv_dark
+    # Eigene Schwelle für Rollladen 1: erst bei echter Sonne beschatten
+    - trigger: numeric_state
+      entity_id: sensor.aussen_sonnenstrahlung
+      above: 300
+      for: "00:05:00"
+      id: bright_wz1
+    # Rückfahrt Rollladen 1 mit 20 W/m² Abstand und 10 Minuten Nachlauf (gegen kurze Wolken)
+    - trigger: numeric_state
+      entity_id: sensor.aussen_sonnenstrahlung
+      below: 280
+      for: "00:10:00"
+      id: dark_wz1
+  conditions: []
+  actions:
+    - action: weather.get_forecasts
+      target:
+        entity_id: weather.forecast_home
+      data:
+        type: daily
+      response_variable: daily
+    - variables:
+        forecast_max: "{{ daily['weather.forecast_home']['forecast'][0]['temperature'] | float(0) }}"
+        azi: "{{ state_attr('sun.sun','azimuth') | float(0) }}"
+        elev: "{{ state_attr('sun.sun','elevation') | float(0) }}"
+        strahlung: "{{ states('sensor.aussen_sonnenstrahlung') | float(0) }}"
+        heat_active: >-
+          {{ forecast_max | float(0) > 28 or states('sensor.aussen_temperatur') | float(-99) > 26 }}
+        tv_on: >-
+          {{ is_state('media_player.wohnzimmer_tv','on') or is_state('remote.wohnzimmer_tv','on') }}
+        tv_bright: >-
+          {% set changed = as_timestamp(states.binary_sensor.aussen_hell_fuer_tv.last_changed, 0) %}
+          {{ tv_on | bool and is_state('binary_sensor.aussen_hell_fuer_tv','on') and changed > 0
+             and (as_timestamp(now()) - changed) >= 180 }}
+        tv_dark_active: >-
+          {{ tv_on | bool and is_state('binary_sensor.tageslicht','off')
+             and states('sensor.aussen_helligkeit') | float(999999) < 200 }}
+        restore_allowed: >-
+          {% set tid = trigger.id if trigger is defined and trigger.id is defined else 'manual' %}
+          {{ not (heat_active | bool) and not (tv_bright | bool) and not (tv_dark_active | bool)
+             and is_state('binary_sensor.tageslicht','on') and (elev | float > 8 or azi | float < 180)
+             and (tid in ['tv_off','tv_remote_off','brightness_off'] or (tid == 'daylight_on' and tv_on | bool)) }}
+        tv_bright_wz1: "{{ tv_bright | bool and strahlung | float(0) > 300 }}"
+        restore_wz1_allowed: >-
+          {% set tid = trigger.id if trigger is defined and trigger.id is defined else 'manual' %}
+          {% set wz1_pos = state_attr('cover.wohnzimmer_rollladen_1','current_position') | int(100) %}
+          {{ restore_allowed | bool or (not (heat_active | bool) and not (tv_bright_wz1 | bool)
+             and not (tv_dark_active | bool) and is_state('binary_sensor.tageslicht','on')
+             and (elev | float > 8 or azi | float < 180) and tid == 'dark_wz1' and wz1_pos <= 60) }}
+        # Grundposition aus dem Hitzeschutz, -1 = nichts tun
+        base_ku2: >-
+          {% if heat_active | bool and strahlung | float < 120 and elev | float > 1 %}70
+          {%- elif heat_active | bool and elev | float > 1 and azi | float >= 55 and azi | float < 125 and strahlung | float > 250 %}20
+          {%- elif heat_active | bool and azi | float >= 125 and azi | float < 245 and strahlung | float > 250 %}50
+          {%- else %}-1{% endif %}
+        base_wz1: >-
+          {% if heat_active | bool and strahlung | float < 120 and elev | float > 1 %}70
+          {%- elif heat_active | bool and elev | float > 1 and azi | float >= 55 and azi | float < 125 and strahlung | float > 250 %}20
+          {%- elif heat_active | bool and azi | float >= 125 and azi | float < 245 and strahlung | float > 250 %}50
+          {%- else %}-1{% endif %}
+        # Schlafzimmer: Fenster offen = 50 %, geschlossen = 20 %
+        base_bedroom: >-
+          {% if heat_active | bool and elev | float > 1 and azi | float >= 55 and azi | float < 125 and strahlung | float > 250 %}{{ 50 if is_state('binary_sensor.schlafzimmer_fenster_kontakt','on') else 20 }}
+          {%- elif heat_active | bool and azi | float >= 125 and azi | float < 245 and strahlung | float > 250 %}50
+          {%- else %}-1{% endif %}
+        base_wz2: >-
+          {% if heat_active | bool and strahlung | float < 120 and elev | float > 1 %}70
+          {%- elif heat_active | bool and azi | float >= 125 and azi | float < 245 and strahlung | float > 250 %}20
+          {%- elif heat_active | bool and azi | float >= 245 %}50
+          {%- else %}-1{% endif %}
+        base_wz3: >-
+          {% if heat_active | bool and strahlung | float < 120 and elev | float > 1 %}70
+          {%- elif heat_active | bool and azi | float >= 125 and azi | float < 245 and strahlung | float > 250 %}50
+          {%- elif heat_active | bool and azi | float >= 245 %}50
+          {%- else %}-1{% endif %}
+        base_wz4: >-
+          {% if heat_active | bool and strahlung | float < 120 and elev | float > 1 %}70
+          {%- elif heat_active | bool and azi | float >= 125 and azi | float < 245 and strahlung | float > 250 %}20
+          {%- elif heat_active | bool and azi | float >= 245 %}50
+          {%- else %}-1{% endif %}
+        # Zielpositionen: Fernsehmodus und Hitzeschutz zusammengeführt
+        target_ku2: "{{ base_ku2 | int(-1) }}"
+        target_wz1: >-
+          {% if tv_dark_active | bool %}0
+          {%- elif tv_bright_wz1 | bool %}{{ [base_wz1 | int(100) if base_wz1 | int(-1) >= 0 else 100, 50] | min }}
+          {%- elif restore_wz1_allowed | bool and (state_attr('cover.wohnzimmer_rollladen_1','current_position') | int(100)) < 80 %}80
+          {%- else %}{{ base_wz1 | int(-1) }}{% endif %}
+        target_bedroom: "{{ base_bedroom | int(-1) }}"
+        target_wz2: >-
+          {% if tv_dark_active | bool %}0
+          {%- elif tv_bright | bool %}{{ [base_wz2 | int(100) if base_wz2 | int(-1) >= 0 else 100, 40] | min }}
+          {%- elif restore_allowed | bool and (state_attr('cover.wohnzimmer_rollladen_2','current_position') | int(100)) < 80 %}80
+          {%- else %}{{ base_wz2 | int(-1) }}{% endif %}
+        # Terrassentür: nie unter 50 %
+        target_wz3: >-
+          {% if tv_bright | bool or tv_dark_active | bool %}{{ [[base_wz3 | int(100) if base_wz3 | int(-1) >= 0 else 100, 50] | min, 50] | max }}
+          {%- elif restore_allowed | bool and (state_attr('cover.wohnzimmer_rollladen_3','current_position') | int(100)) < 80 %}80
+          {%- elif base_wz3 | int(-1) >= 0 %}{{ [base_wz3 | int, 50] | max }}
+          {%- else %}-1{% endif %}
+        target_wz4: "{{ base_wz4 | int(-1) }}"
+        phase_label: >-
+          {% if not (heat_active | bool) %}kein Hitzeschutz
+          {%- elif strahlung | float < 120 and elev | float > 1 %}dunkel
+          {%- elif elev | float > 1 and azi | float >= 55 and azi | float < 125 and strahlung | float > 250 %}Ost
+          {%- elif azi | float >= 125 and azi | float < 245 and strahlung | float > 250 %}Süd
+          {%- elif azi | float >= 245 %}Südende
+          {%- else %}Wartebereich{% endif %}
+        any_change: >-
+          {% set targets = [
+            {'e':'cover.kueche_rollladen_fenster','p':target_ku2|int(-1)},
+            {'e':'cover.wohnzimmer_rollladen_1','p':target_wz1|int(-1)},
+            {'e':'cover.schlafzimmer_rollladen','p':target_bedroom|int(-1)},
+            {'e':'cover.wohnzimmer_rollladen_2','p':target_wz2|int(-1)},
+            {'e':'cover.wohnzimmer_rollladen_3','p':target_wz3|int(-1)},
+            {'e':'cover.wohnzimmer_rollladen_4','p':target_wz4|int(-1)}] %}
+          {%- set ns = namespace(changed=false) -%}
+          {%- for item in targets -%}
+          {%- if item.p >= 0 and ((state_attr(item.e,'current_position')|int(-99)) - item.p)|abs > 3 -%}
+          {%- set ns.changed = true -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ ns.changed }}
+    - repeat:
+        for_each:
+          - entity: cover.kueche_rollladen_fenster
+            position: "{{ target_ku2 | int(-1) }}"
+          - entity: cover.wohnzimmer_rollladen_1
+            position: "{{ target_wz1 | int(-1) }}"
+          - entity: cover.schlafzimmer_rollladen
+            position: "{{ target_bedroom | int(-1) }}"
+          - entity: cover.wohnzimmer_rollladen_2
+            position: "{{ target_wz2 | int(-1) }}"
+          - entity: cover.wohnzimmer_rollladen_3
+            position: "{{ target_wz3 | int(-1) }}"
+          - entity: cover.wohnzimmer_rollladen_4
+            position: "{{ target_wz4 | int(-1) }}"
+        sequence:
+          # Nur bei mehr als 3 Prozentpunkten Abweichung fahren, spart Motorläufe
+          - condition: template
+            value_template: >-
+              {{ repeat.item.position | int(-1) >= 0
+                 and ((state_attr(repeat.item.entity,'current_position') | int(-99)) - (repeat.item.position | int)) | abs > 3 }}
+          - action: cover.set_cover_position
+            target:
+              entity_id: "{{ repeat.item.entity }}"
+            data:
+              position: "{{ repeat.item.position | int }}"
+    # Meldung nur, wenn der Fernsehmodus wirklich etwas verändert hat
+    - if:
+        - condition: trigger
+          id:
+            - tv_on
+            - tv_off
+            - tv_remote_on
+            - tv_remote_off
+            - brightness_on
+            - brightness_off
+            - daylight_on
+            - daylight_off
+            - tv_dark
+            - bright_wz1
+            - dark_wz1
+        - condition: template
+          value_template: "{{ any_change | bool }}"
+      then:
+        - action: telegram_bot.send_message
+          data:
+            message: >-
+              Beschattung ({{ phase_label }}, TV {{ 'an' if tv_on | bool else 'aus' }}):
+              Rollladen 1 {{ target_wz1 }} %, Rollladen 2 {{ target_wz2 }} %,
+              Terrassentür {{ target_wz3 }} %.

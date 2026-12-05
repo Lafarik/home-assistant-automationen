@@ -1,0 +1,85 @@
+# Günstigste Strompreis-Stunde: Wärmepumpe vorheizen oder Warmwasser laden
+# Artikel: https://wattzuhause.de/waermepumpe-ebus-home-assistant
+#
+# Montags bis samstags, wenn der aktuelle Preis der niedrigste des Tages ist:
+#   - Heizsaison (input_boolean.heizung_aktiv an): Raumsoll des Mischerkreises für
+#     50 Minuten von 22 auf 24 °C, danach zurück.
+#   - sonst: Warmwasser-Soll auf 52 °C plus Sofortladung, nach 50 Minuten Soll zurück auf 45 °C.
+# Geschrieben wird per MQTT an ebusd (Vaillant geoTHERM). QoS 2, weil einzelne
+# Pakete sonst verloren gehen können.
+#
+# Vorher anlegen:
+#   - input_boolean.heizung_aktiv (Schalter Heizsaison, bei mir von Hand umgestellt).
+# Anpassen:
+#   - sensor.strompreis_aktuell: aktueller Preis (z. B. aus der Tibber-Integration).
+#   - sensor.strompreis_guenstigster_heute: Template-Sensor mit dem niedrigsten Preis des
+#     Tages. Die Bedingung vergleicht beide Zustände als Text, beide müssen also gleich
+#     gerundet sein.
+#   - MQTT-Themen: ebusd/<Kreis>/<Nachricht>/set. Kreise und Nachrichten hängen vom Gerät
+#     ab (bei mir mc = Mischerkreis, hwc = Warmwasser). Erst von Hand testen.
+#   - Temperaturen: 52 °C schafft mein Verdichter ohne Heizstab, 45 °C ist das
+#     Minimum am Regler. Höhere Sollwerte rufen bei vielen Anlagen den Heizstab.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat.
+
+- id: waermepumpe_guenstigste_stunde
+  alias: "Günstigste Stunde: Wärmepumpe vorheizen oder Warmwasser laden"
+  description: >-
+    Günstigste Stunde (Mo–Sa): Heizsaison Raumsoll 24 °C für 50 Minuten, sonst
+    Warmwasser auf 52 °C mit Sofortladung, danach zurück auf 45 °C.
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: sensor.strompreis_aktuell
+  conditions:
+    - condition: template
+      value_template: >-
+        {{ states('sensor.strompreis_aktuell') == states('sensor.strompreis_guenstigster_heute') }}
+    - condition: time
+      weekday: [mon, tue, wed, thu, fri, sat]
+  actions:
+    - choose:
+        - conditions:
+            - condition: state
+              entity_id: input_boolean.heizung_aktiv
+              state: "on"
+          sequence:
+            - action: telegram_bot.send_message
+              data:
+                message: >-
+                  Günstigste Stunde heute ({{ states('sensor.strompreis_guenstigster_heute') }} €/kWh).
+                  Heizung wird 50 min auf 24 °C gestellt.
+            - action: mqtt.publish
+              data:
+                topic: ebusd/mc/TempDesired/set
+                payload: "24"
+                qos: 2
+            - delay:
+                minutes: 50
+            - action: mqtt.publish
+              data:
+                topic: ebusd/mc/TempDesired/set
+                payload: "22"
+                qos: 2
+      default:
+        - action: telegram_bot.send_message
+          data:
+            message: >-
+              Günstigste Stunde heute ({{ states('sensor.strompreis_guenstigster_heute') }} €/kWh).
+              Warmwasser-Speicher wird auf 52 °C geladen.
+        - action: mqtt.publish
+          data:
+            topic: ebusd/hwc/SetTempDesired/set
+            payload: "52"
+            qos: 2
+        - action: mqtt.publish
+          data:
+            topic: ebusd/hwc/Load/set
+            payload: "on"
+            qos: 2
+        - delay:
+            minutes: 50
+        - action: mqtt.publish
+          data:
+            topic: ebusd/hwc/SetTempDesired/set
+            payload: "45"
+            qos: 2

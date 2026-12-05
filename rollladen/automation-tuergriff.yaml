@@ -1,0 +1,53 @@
+# Türgriff-Regel: Rollladen der Küchentür folgt nachts dem Griff
+# Artikel: https://schaltzuhause.de/rollladen-smart-steuern
+#
+# Wird nachts der Griff der Küchentür auf „offen“ gedreht, fährt der Rollladen hoch,
+# damit niemand gegen das geschlossene Rollo läuft. Griff zu (spät abends bis früh
+# morgens), Rollladen zu. Jeweils mit kurzer Meldung.
+#
+# Anpassen:
+#   - sensor.kuechentuer_griffstellung: Fenstergriff-Sensor mit open/tilt/closed.
+#     Kippen (tilt) löst bewusst nichts aus.
+#   - cover.kueche_rollladen_tuer: Rollladen der Tür.
+#   - Zeitfenster fürs Schließen: 22:30–05:00.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat (optional).
+
+- id: rollladen_kuechentuer_griff_offen
+  alias: "Rollladen Küchentür auf, wenn der Griff nachts geöffnet wird"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: sensor.kuechentuer_griffstellung
+      from: closed
+      to: open
+  conditions:
+    - condition: sun
+      after: sunset
+      before: sunrise
+  actions:
+    - action: cover.open_cover
+      target:
+        entity_id: cover.kueche_rollladen_tuer
+    - action: telegram_bot.send_message
+      data:
+        message: "Küchentür: Griff offen, Rollladen auf"
+
+- id: rollladen_kuechentuer_griff_zu
+  alias: "Rollladen Küchentür zu, wenn der Griff nachts geschlossen wird"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: sensor.kuechentuer_griffstellung
+      from: open
+      to: closed
+  conditions:
+    - condition: time
+      after: "22:30:00"
+      before: "05:00:00"
+  actions:
+    - action: cover.close_cover
+      target:
+        entity_id: cover.kueche_rollladen_tuer
+    - action: telegram_bot.send_message
+      data:
+        message: "Küchentür: Griff zu, Rollladen zu"

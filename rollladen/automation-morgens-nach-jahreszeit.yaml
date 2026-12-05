@@ -1,0 +1,218 @@
+# Rollläden morgens auf, je nach Jahreszeit und Wochentag
+# Artikel: https://schaltzuhause.de/rollladen-smart-steuern
+#
+# Vier Automationen, wie sie bei mir laufen:
+#   - außerhalb des Winters werktags um 06:10, am Wochenende um 07:00
+#   - im Winter werktags 15 Minuten vor, am Wochenende 15 Minuten nach Sonnenaufgang
+# Zwischen den Rollläden liegt eine zufällige Pause von 0 bis 120 Sekunden.
+#
+# Anpassen:
+#   - sensor.season: Integration „Jahreszeit“ (Season), Zustand winter/spring/summer/autumn.
+#   - Rollläden (cover.*) und Reihenfolge. Die Terrassentür (cover.wohnzimmer_rollladen_3)
+#     fährt per Position auf 100 %, weil sie abends auf 50 % steht.
+#   - Das Schlafzimmer öffnet werktags im Sommerhalbjahr 40 Minuten später, am Wochenende gar nicht.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat (optional).
+
+- id: rollladen_morgens_werktag
+  alias: "Rollläden auf – werktags (nicht im Winter)"
+  mode: single
+  triggers:
+    - trigger: time
+      at: "06:10:00"
+  conditions:
+    - condition: not
+      conditions:
+        - condition: state
+          entity_id: sensor.season
+          state: winter
+    - condition: time
+      weekday: [mon, tue, wed, thu, fri]
+  actions:
+    - action: cover.open_cover
+      target:
+        entity_id: cover.kueche_rollladen_tuer
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.set_cover_position
+      target:
+        entity_id: cover.wohnzimmer_rollladen_3
+      data:
+        position: 100
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_1
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_2
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.kueche_rollladen_fenster
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_4
+    - delay:
+        minutes: 40
+    - action: cover.open_cover
+      target:
+        entity_id: cover.schlafzimmer_rollladen
+    - action: telegram_bot.send_message
+      data:
+        message: "Rollläden auf (werktags)"
+
+- id: rollladen_morgens_wochenende
+  alias: "Rollläden auf – Wochenende (nicht im Winter)"
+  mode: single
+  triggers:
+    - trigger: time
+      at: "07:00:00"
+  conditions:
+    - condition: not
+      conditions:
+        - condition: state
+          entity_id: sensor.season
+          state: winter
+    - condition: time
+      weekday: [sat, sun]
+  actions:
+    - action: cover.open_cover
+      target:
+        entity_id: cover.kueche_rollladen_tuer
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.set_cover_position
+      target:
+        entity_id: cover.wohnzimmer_rollladen_3
+      data:
+        position: 100
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_1
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_2
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.kueche_rollladen_fenster
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_4
+    - action: telegram_bot.send_message
+      data:
+        message: "Rollläden auf (Wochenende)"
+
+- id: rollladen_morgens_winter_werktag
+  alias: "Rollläden auf – Winter, werktags"
+  mode: single
+  triggers:
+    - trigger: sun
+      event: sunrise
+      offset: "-00:15:00"
+  conditions:
+    - condition: state
+      entity_id: sensor.season
+      state: winter
+    - condition: time
+      weekday: [mon, tue, wed, thu, fri]
+  actions:
+    - action: cover.open_cover
+      target:
+        entity_id: cover.kueche_rollladen_tuer
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.kueche_rollladen_fenster
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_1
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_2
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.set_cover_position
+      target:
+        entity_id: cover.wohnzimmer_rollladen_3
+      data:
+        position: 100
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_4
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.schlafzimmer_rollladen
+    - action: telegram_bot.send_message
+      data:
+        message: "Rollläden auf (Winter, werktags)"
+
+- id: rollladen_morgens_winter_wochenende
+  alias: "Rollläden auf – Winter, Wochenende"
+  mode: single
+  triggers:
+    - trigger: sun
+      event: sunrise
+      offset: "00:15:00"
+  conditions:
+    - condition: state
+      entity_id: sensor.season
+      state: winter
+    - condition: time
+      weekday: [sat, sun]
+  actions:
+    - action: cover.open_cover
+      target:
+        entity_id: cover.kueche_rollladen_tuer
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.kueche_rollladen_fenster
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_1
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_2
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.set_cover_position
+      target:
+        entity_id: cover.wohnzimmer_rollladen_3
+      data:
+        position: 100
+    - delay:
+        seconds: "{{ range(0, 120) | random | int }}"
+    - action: cover.open_cover
+      target:
+        entity_id: cover.wohnzimmer_rollladen_4
+    - action: telegram_bot.send_message
+      data:
+        message: "Rollläden auf (Winter, Wochenende)"

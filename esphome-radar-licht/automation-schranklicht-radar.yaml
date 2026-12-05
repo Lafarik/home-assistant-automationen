@@ -1,0 +1,61 @@
+# Schranklicht mit LD2410-Radar: an bei Bewegung, 2 Minuten danach aus
+# Artikel: https://schaltzuhause.de/esphome-2026-11
+#
+# Das Radarmodul LD2410 hängt per ESPHome an einem kleinen ESP. Bewegung schaltet das
+# Licht ein, zwei Minuten ohne Bewegung schalten es aus. Weil das Modul sehr kurze
+# Impulse liefert, kann ein Aus-Ereignis verloren gehen. Deshalb gleicht die Automation
+# zusätzlich beim Start von Home Assistant und alle fünf Minuten ab, ob das Licht noch
+# an sein darf.
+#
+# Anpassen:
+#   - binary_sensor.radar_bewegung: beim LD2410 der Sensor „bewegliches Ziel erkannt“
+#     (moving target). Mit dem Sensor für stehende Ziele bleibt das Licht länger an.
+#   - light.schranklicht: das Licht (bei mir ein Zwischenstecker, als Licht eingebunden).
+#   - Nachlauf 2 Minuten.
+
+- id: radar_schranklicht
+  alias: "Schranklicht per Radar"
+  description: >-
+    Licht bei Bewegung an, 2 Minuten nach Ende der Bewegung aus. Abgleich beim Start und
+    alle 5 Minuten korrigiert hängende Ein-Zustände.
+  mode: restart
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.radar_bewegung
+      to: "on"
+      id: motion
+    - trigger: state
+      entity_id: binary_sensor.radar_bewegung
+      to: "off"
+      for:
+        minutes: 2
+      id: no_motion
+    - trigger: homeassistant
+      event: start
+      id: ha_start
+    - trigger: time_pattern
+      minutes: "/5"
+      id: watchdog
+  conditions: []
+  actions:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: motion
+          sequence:
+            - action: light.turn_on
+              target:
+                entity_id: light.schranklicht
+        - conditions:
+            - condition: trigger
+              id:
+                - no_motion
+                - ha_start
+                - watchdog
+            - condition: state
+              entity_id: binary_sensor.radar_bewegung
+              state: "off"
+          sequence:
+            - action: light.turn_off
+              target:
+                entity_id: light.schranklicht

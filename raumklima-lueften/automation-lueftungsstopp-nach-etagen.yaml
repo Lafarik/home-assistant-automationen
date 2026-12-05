@@ -1,0 +1,156 @@
+# Hitzeschutz: Lüftungsstopp nach Etagen
+# Artikel: https://schaltzuhause.de/shelly-wall-display-erfahrung
+#
+# An Hitzetagen (Vorhersage ab 28 °C oder gemessen über 26 °C) meldet Home Assistant
+# je Etage, wann die Fenster zu sollen: zwischen 06:00 und 18:00, wenn es draußen
+# mindestens 0,3 °C wärmer ist als im Mittel der Etage und noch ein Fenster offen steht.
+# Die Meldung nennt die offenen Fenster. Nach einer Stunde folgt eine Nachkontrolle:
+# Danke oder Erinnerung. Die Terrassentür zählt für die erste Meldung, nicht für die
+# Nachkontrolle (sie wird tagsüber ohnehin benutzt).
+#
+# Anpassen (die Listen stehen je zweimal: im Auslöser und unter variables):
+#   - Temperaturfühler je Etage. Erdgeschoss bei mir: Shelly Wall Display im Wohnzimmer
+#     und Thermostat in der Küche, Mittelwert aus beiden. Obergeschoss: vier Raumfühler.
+#     Der Auslöser verlangt, dass alle Fühler einer Etage Werte liefern (count == 2 / == 4).
+#   - Fenster- und Türkontakte je Etage (binary_sensor, on = offen).
+#   - sensor.aussen_temperatur, weather.forecast_home.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat.
+
+- id: hitzeschutz_lueftungsstopp_etagen
+  alias: "Hitzeschutz – Lüftungsstopp nach Etagen"
+  description: >-
+    Etagenweiser Lüftungsstopp nur an Hitzetagen (Vorhersage ab 28 °C oder gemessen
+    über 26 °C). Nach der ersten Meldung bis zu einer Stunde auf das Schließen warten.
+  mode: parallel
+  max: 5
+  variables:
+    eg_kontakte:
+      - binary_sensor.terrassentuer_kontakt
+      - binary_sensor.wohnzimmer_fenster_kontakt
+      - binary_sensor.kueche_fenster_kontakt
+      - binary_sensor.gaeste_wc_fenster_kontakt
+    # wie eg_kontakte, nur ohne Terrassentür
+    eg_nachkontrolle:
+      - binary_sensor.wohnzimmer_fenster_kontakt
+      - binary_sensor.kueche_fenster_kontakt
+      - binary_sensor.gaeste_wc_fenster_kontakt
+    eg_temperaturen:
+      - sensor.wohnzimmer_temperatur
+      - sensor.kueche_temperatur
+    og_kontakte:
+      - binary_sensor.schlafzimmer_fenster_kontakt
+      - binary_sensor.arbeitszimmer_fenster_kontakt
+      - binary_sensor.bad_fenster_kontakt
+      - binary_sensor.dachfenster_kontakt
+    og_temperaturen:
+      - sensor.schlafzimmer_temperatur
+      - sensor.arbeitszimmer_temperatur
+      - sensor.ankleide_temperatur
+      - sensor.bad_temperatur
+  triggers:
+    - trigger: template
+      id: eg_close
+      for: "00:05:00"
+      value_template: >-
+        {%- set contacts = ['binary_sensor.terrassentuer_kontakt', 'binary_sensor.wohnzimmer_fenster_kontakt',
+                           'binary_sensor.kueche_fenster_kontakt', 'binary_sensor.gaeste_wc_fenster_kontakt'] -%}
+        {%- set sensors = ['sensor.wohnzimmer_temperatur', 'sensor.kueche_temperatur'] -%}
+        {%- set ns = namespace(v=[]) -%}
+        {%- for e in sensors -%}{%- if states(e) not in ['unknown','unavailable','none',''] -%}{%- set ns.v = ns.v + [states(e)|float] -%}{%- endif -%}{%- endfor -%}
+        {%- set indoor = ns.v|average if ns.v|count else 99 -%}
+        {{ 6 <= now().hour < 18 and ns.v|count == 2
+           and (expand(contacts)|selectattr('state','eq','on')|list|count > 0)
+           and states('sensor.aussen_temperatur')|float(-99) >= indoor + 0.3 }}
+    - trigger: template
+      id: og_close
+      for: "00:05:00"
+      value_template: >-
+        {%- set contacts = ['binary_sensor.schlafzimmer_fenster_kontakt', 'binary_sensor.arbeitszimmer_fenster_kontakt',
+                           'binary_sensor.bad_fenster_kontakt', 'binary_sensor.dachfenster_kontakt'] -%}
+        {%- set sensors = ['sensor.schlafzimmer_temperatur', 'sensor.arbeitszimmer_temperatur',
+                          'sensor.ankleide_temperatur', 'sensor.bad_temperatur'] -%}
+        {%- set ns = namespace(v=[]) -%}
+        {%- for e in sensors -%}{%- if states(e) not in ['unknown','unavailable','none',''] -%}{%- set ns.v = ns.v + [states(e)|float] -%}{%- endif -%}{%- endfor -%}
+        {%- set indoor = ns.v|average if ns.v|count else 99 -%}
+        {{ 6 <= now().hour < 18 and ns.v|count == 4
+           and (expand(contacts)|selectattr('state','eq','on')|list|count > 0)
+           and states('sensor.aussen_temperatur')|float(-99) >= indoor + 0.3 }}
+  conditions: []
+  actions:
+    - action: weather.get_forecasts
+      target:
+        entity_id: weather.forecast_home
+      data:
+        type: daily
+      response_variable: daily
+    - variables:
+        forecast_max: "{{ daily['weather.forecast_home']['forecast'][0]['temperature'] | float(0) }}"
+    - alias: "Nur echter Hitzetag"
+      condition: template
+      value_template: >-
+        {{ forecast_max >= 28 or states('sensor.aussen_temperatur')|float(-99) > 26 }}
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: eg_close
+          sequence:
+            - action: telegram_bot.send_message
+              data:
+                message: >-
+                  {%- set ns = namespace(v=[]) -%}
+                  {%- for e in eg_temperaturen -%}{%- if states(e) not in ['unknown','unavailable','none',''] -%}{%- set ns.v = ns.v + [states(e)|float] -%}{%- endif -%}{%- endfor -%}
+                  {%- set ns2 = namespace(n=[]) -%}
+                  {%- for e in eg_kontakte -%}{%- if is_state(e,'on') -%}{%- set ns2.n = ns2.n + [state_attr(e,'friendly_name')|default(e,true)] -%}{%- endif -%}{%- endfor -%}
+                  ⚠️ Lüftungsstopp Erdgeschoss: Draußen {{ states('sensor.aussen_temperatur') }} °C,
+                  Etage Ø {{ (ns.v|average)|round(1) }} °C. Bitte schließen: {{ ns2.n|join(', ') }}
+            - condition: template
+              value_template: "{{ expand(eg_nachkontrolle)|selectattr('state','eq','on')|list|count > 0 }}"
+            - wait_template: "{{ expand(eg_nachkontrolle)|selectattr('state','eq','on')|list|count == 0 }}"
+              timeout: "01:00:00"
+              continue_on_timeout: true
+            - choose:
+                - conditions:
+                    - condition: template
+                      value_template: "{{ expand(eg_nachkontrolle)|selectattr('state','eq','on')|list|count == 0 }}"
+                  sequence:
+                    - action: telegram_bot.send_message
+                      data:
+                        message: "✅ Danke – Erdgeschoss ist jetzt geschlossen."
+              default:
+                - action: telegram_bot.send_message
+                  data:
+                    message: >-
+                      ⏰ Erinnerung Erdgeschoss: Nach einer Stunde noch offen:
+                      {{ expand(eg_nachkontrolle)|selectattr('state','eq','on')|map(attribute='name')|join(', ') }}
+        - conditions:
+            - condition: trigger
+              id: og_close
+          sequence:
+            - action: telegram_bot.send_message
+              data:
+                message: >-
+                  {%- set ns = namespace(v=[]) -%}
+                  {%- for e in og_temperaturen -%}{%- if states(e) not in ['unknown','unavailable','none',''] -%}{%- set ns.v = ns.v + [states(e)|float] -%}{%- endif -%}{%- endfor -%}
+                  {%- set ns2 = namespace(n=[]) -%}
+                  {%- for e in og_kontakte -%}{%- if is_state(e,'on') -%}{%- set ns2.n = ns2.n + [state_attr(e,'friendly_name')|default(e,true)] -%}{%- endif -%}{%- endfor -%}
+                  ⚠️ Lüftungsstopp Obergeschoss: Draußen {{ states('sensor.aussen_temperatur') }} °C,
+                  Etage Ø {{ (ns.v|average)|round(1) }} °C. Bitte schließen: {{ ns2.n|join(', ') }}
+            - condition: template
+              value_template: "{{ expand(og_kontakte)|selectattr('state','eq','on')|list|count > 0 }}"
+            - wait_template: "{{ expand(og_kontakte)|selectattr('state','eq','on')|list|count == 0 }}"
+              timeout: "01:00:00"
+              continue_on_timeout: true
+            - choose:
+                - conditions:
+                    - condition: template
+                      value_template: "{{ expand(og_kontakte)|selectattr('state','eq','on')|list|count == 0 }}"
+                  sequence:
+                    - action: telegram_bot.send_message
+                      data:
+                        message: "✅ Danke – Obergeschoss ist jetzt geschlossen."
+              default:
+                - action: telegram_bot.send_message
+                  data:
+                    message: >-
+                      ⏰ Erinnerung Obergeschoss: Nach einer Stunde noch offen:
+                      {{ expand(og_kontakte)|selectattr('state','eq','on')|map(attribute='name')|join(', ') }}

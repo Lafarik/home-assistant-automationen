@@ -1,0 +1,36 @@
+# 3D-Drucker nach dem Druck vom Netz trennen
+# Artikel: https://schaltzuhause.de/smarte-steckdose-strommessung
+#
+# Liegt die Leistung des 3D-Druckers eine Stunde lang unter 13 W, ist der Druck
+# fertig und die Steckdose geht aus. Verlassen alle das Haus, geht sie ebenfalls aus,
+# aber nur, wenn gerade nicht gedruckt wird.
+#
+# Anpassen:
+#   - sensor.3d_drucker_leistung: Leistungssensor der Messsteckdose (W).
+#   - switch.3d_drucker_steckdose: die Steckdose selbst.
+#   - Schwelle 13 W: knapp über dem Standby deines Druckers (Verlauf ansehen).
+#     Die Stunde Wartezeit überbrückt Abkühlpausen.
+#   - zone.home: Anzahl der Personen zu Hause. Ohne Personen-Tracking den zweiten
+#     Auslöser löschen.
+
+- id: steckdose_3d_drucker_aus
+  alias: "3D-Drucker aus bei Nichtnutzung"
+  mode: single
+  triggers:
+    - trigger: numeric_state
+      entity_id: sensor.3d_drucker_leistung
+      below: 13
+      for:
+        hours: 1
+    # alle aus dem Haus
+    - trigger: numeric_state
+      entity_id: zone.home
+      below: 1
+  conditions:
+    - condition: numeric_state
+      entity_id: sensor.3d_drucker_leistung
+      below: 13
+  actions:
+    - action: switch.turn_off
+      target:
+        entity_id: switch.3d_drucker_steckdose

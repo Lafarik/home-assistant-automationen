@@ -1,0 +1,88 @@
+# Wärmepumpe: Alarm bei zu niedrigem oder zu hohem Anlagendruck
+# Artikel: https://wattzuhause.de/waermepumpe-ebus-home-assistant
+#
+# Überwacht den Wasserdruck im Heizkreis (normal etwa 1,5 bis 2,5 bar). Unter 1,0 bar
+# für 10 Minuten: Meldung „nachfüllen“. Über 2,8 bar für 10 Minuten: Meldung
+# „Ausdehnungsgefäß/Sicherheitsventil prüfen“. Zwischen 1,2 und 2,6 bar: Entwarnung.
+# Ein Merker verhindert Dauermeldungen.
+#
+# Vorher anlegen:
+#   - Helfer „Schalter“ (input_boolean) mit der ID wp_druck_alarm_aktiv.
+# Anpassen:
+#   - sensor.wp_anlagendruck: Anlagendruck in bar (bei ebusd im Kreis der Wärmepumpe).
+#   - Grenzwerte nach Angabe des Herstellers bzw. Installateurs.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat.
+
+- id: waermepumpe_anlagendruck_alarm
+  alias: "Wärmepumpe: Anlagendruck-Alarm"
+  mode: queued
+  triggers:
+    - trigger: numeric_state
+      entity_id: sensor.wp_anlagendruck
+      below: 1
+      for:
+        minutes: 10
+      id: niedrig
+    - trigger: numeric_state
+      entity_id: sensor.wp_anlagendruck
+      above: 2.8
+      for:
+        minutes: 10
+      id: hoch
+    - trigger: numeric_state
+      entity_id: sensor.wp_anlagendruck
+      above: 1.2
+      below: 2.6
+      for:
+        minutes: 10
+      id: normal
+  conditions:
+    # nicht auslösen, wenn der Sensor nur von unavailable/unknown zurückkommt
+    - "{{ trigger.from_state is not none and trigger.from_state.state not in ['unavailable', 'unknown'] }}"
+  actions:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: niedrig
+            - condition: state
+              entity_id: input_boolean.wp_druck_alarm_aktiv
+              state: "off"
+          sequence:
+            - action: input_boolean.turn_on
+              target:
+                entity_id: input_boolean.wp_druck_alarm_aktiv
+            - action: telegram_bot.send_message
+              data:
+                message: |-
+                  ⚠️ *Wärmepumpe: Anlagendruck niedrig* – {{ states('sensor.wp_anlagendruck') }} bar (seit 10 Min unter 1,0 bar).
+
+                  Bitte Heizkreis nachfüllen (Ziel ca. 1,5–2,0 bar kalt). Fällt der Druck wiederholt, Leckage und Ausdehnungsgefäß prüfen.
+        - conditions:
+            - condition: trigger
+              id: hoch
+            - condition: state
+              entity_id: input_boolean.wp_druck_alarm_aktiv
+              state: "off"
+          sequence:
+            - action: input_boolean.turn_on
+              target:
+                entity_id: input_boolean.wp_druck_alarm_aktiv
+            - action: telegram_bot.send_message
+              data:
+                message: |-
+                  ⚠️ *Wärmepumpe: Anlagendruck hoch* – {{ states('sensor.wp_anlagendruck') }} bar (seit 10 Min über 2,8 bar).
+
+                  Ausdehnungsgefäß (Vordruck) und Sicherheitsventil prüfen, ggf. Wasser ablassen.
+        - conditions:
+            - condition: trigger
+              id: normal
+            - condition: state
+              entity_id: input_boolean.wp_druck_alarm_aktiv
+              state: "on"
+          sequence:
+            - action: input_boolean.turn_off
+              target:
+                entity_id: input_boolean.wp_druck_alarm_aktiv
+            - action: telegram_bot.send_message
+              data:
+                message: "✅ Wärmepumpe: Anlagendruck wieder normal – {{ states('sensor.wp_anlagendruck') }} bar."

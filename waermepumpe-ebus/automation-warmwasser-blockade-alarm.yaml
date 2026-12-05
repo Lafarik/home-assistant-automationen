@@ -1,0 +1,68 @@
+# Warmwasser-Blockade: Speicher kalt und Wärmepumpe lädt nicht
+# Artikel: https://wattzuhause.de/waermepumpe-ebus-home-assistant
+#          https://wattzuhause.de/shelly-pro-3em-praxis
+#
+# Meldet, wenn der Warmwasserspeicher seit 90 Minuten unter 40 °C liegt UND die
+# Wärmepumpe keinen Strom zieht (unter 150 W). Dann lädt sie wirklich nicht, meist
+# wegen einer Störung, die am Display quittiert werden muss. Entwarnung, sobald der
+# Speicher 10 Minuten über 44 °C liegt. Die Erkennung geht bewusst über die Folge
+# (kalt + kein Strom), nicht über den Störcode, weil der stehen bleibt.
+#
+# Vorher anlegen:
+#   - Helfer „Schalter“ (input_boolean) mit der ID ww_kalt_alarm.
+# Anpassen:
+#   - sensor.warmwasser_speicher_temperatur, sensor.wp_leistung, sensor.wp_fehlercode.
+#   - Grenzen 40/44 °C und 90 Minuten passend zum eigenen Speicher und Ladeprogramm.
+#     Wer Ladezeitfenster am Regler hat, muss die Dauer länger wählen als die längste
+#     Ladepause, sonst gibt es Fehlalarme.
+#   - Meldung: Telegram-Bot-Integration, ohne Chat-ID an den Standard-Chat.
+
+- id: waermepumpe_warmwasser_blockade
+  alias: "Warmwasser-Blockade (Speicher kalt + Wärmepumpe aus)"
+  mode: single
+  triggers:
+    - trigger: numeric_state
+      entity_id: sensor.warmwasser_speicher_temperatur
+      below: 40
+      for:
+        minutes: 90
+      id: alarm
+    - trigger: numeric_state
+      entity_id: sensor.warmwasser_speicher_temperatur
+      above: 44
+      for:
+        minutes: 10
+      id: ok
+  conditions: []
+  actions:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: alarm
+            - condition: numeric_state
+              entity_id: sensor.wp_leistung
+              below: 150
+          sequence:
+            - action: input_boolean.turn_on
+              target:
+                entity_id: input_boolean.ww_kalt_alarm
+            - action: telegram_bot.send_message
+              data:
+                message: >-
+                  🛑 *Warmwasser-Blockade:* Speicher {{ states('sensor.warmwasser_speicher_temperatur') | round(1) }} °C,
+                  seit über 90 Min unter 40 °C, und die Wärmepumpe lädt nicht
+                  (Verbrauch {{ states('sensor.wp_leistung') | round(0) }} W). Wahrscheinlich Störung,
+                  bitte am Display quittieren. Letzter Fehlercode: {{ states('sensor.wp_fehlercode') }}.
+        - conditions:
+            - condition: trigger
+              id: ok
+            - condition: state
+              entity_id: input_boolean.ww_kalt_alarm
+              state: "on"
+          sequence:
+            - action: telegram_bot.send_message
+              data:
+                message: "✅ Warmwasser wieder OK: {{ states('sensor.warmwasser_speicher_temperatur') | round(1) }} °C – die Wärmepumpe lädt wieder."
+            - action: input_boolean.turn_off
+              target:
+                entity_id: input_boolean.ww_kalt_alarm

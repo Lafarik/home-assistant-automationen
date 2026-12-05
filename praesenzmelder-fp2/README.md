@@ -1,0 +1,3 @@
+# Präsenzmelder Aqara FP2
+
+Der FP2 ist bei mir vor allem eine Sperre: Automationen tun nichts, solange jemand im Wohnzimmer sitzt. Diese Automation schaltet Stehlampe und Lichterkette ab 21 Uhr aus, wenn das Wohnzimmer seit 5 Minuten und das Esszimmer seit 30 Minuten leer ist. Die Gute-Nacht-Automation, in der der FP2 zugleich Auslöser und Sperre ist, liegt im Ordner [`rollladen`](../rollladen/automation-gute-nacht.yaml). Anpassen musst du Präsenzmelder, Melder im Nachbarraum, Lampen und Fernseher. Mehr zum Sensor im Artikel [Aqara FP2 Präsenzmelder mit Home Assistant](https://schaltzuhause.de/aqara-fp2-praesenzmelder-home-assistant).
