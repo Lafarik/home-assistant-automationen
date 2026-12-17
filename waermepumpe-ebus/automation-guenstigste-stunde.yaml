@@ -1,6 +1,9 @@
 # Günstigste Strompreis-Stunde: Wärmepumpe vorheizen oder Warmwasser laden
 # Artikel: https://wattzuhause.de/waermepumpe-ebus-home-assistant
 #
+# Nur für dynamische Stromtarife sinnvoll. Bei mir lief sie mit Tibber bis Dezember 2026.
+# Seit dem Wechsel zum Festpreis am 17.12.2026 ist sie gelöscht, die Datei bleibt als Beispiel.
+#
 # Montags bis samstags, wenn der aktuelle Preis der niedrigste des Tages ist:
 #   - Heizsaison (input_boolean.heizung_aktiv an): Raumsoll des Mischerkreises für
 #     50 Minuten von 22 auf 24 °C, danach zurück.
